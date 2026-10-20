@@ -1,47 +1,58 @@
-> **Status: planned.** trackie runs on its own today. The qbt-rules side described here is the agreed design, to be built after trackie's trial period. Field names may still change.
+> **Status: in development** on qbt-rules' [`dev/trackie-integration`](https://github.com/andronics/qbt-rules/tree/dev/trackie-integration) branch (image `ghcr.io/andronics/qbt-rules:dev-trackie-integration`), not yet in a release. Field names below are what that branch implements.
 
-trackie exists so that [qbt-rules](https://github.com/andronics/qbt-rules) can make cleanup decisions on the tracker's numbers instead of qBittorrent's. The design keeps every tracker-specific detail in trackie: qbt-rules will gain one generic field namespace and know nothing about either site.
+trackie exists so that [qbt-rules](https://github.com/andronics/qbt-rules) can make cleanup decisions on the tracker's numbers instead of qBittorrent's. Every tracker-specific detail stays in trackie: qbt-rules gains one generic field namespace, `tracker.*`, and knows nothing about either site.
 
-### How It Will Plug In
+### How It Plugs In
 
-- **One fetch per run.** At the start of each job, qbt-rules fetches `/snapshot` once, just as it snapshots `stats.*`. Never once per torrent.
+- **One fetch per run, only when needed.** The first `tracker.*` lookup in a job fetches `/snapshot`; every other torrent and rule in that job reuses it. A job whose rules never mention `tracker.*` makes no request to trackie at all.
 - **Looked up by hash.** A torrent's `tracker.*` fields come from `torrents.<its hash>` in the snapshot.
-- **Fails safe.** If trackie is unreachable, the data is older than `max_age`, or the torrent has no record, any condition using `tracker.*` raises qbt-rules' `DataNotReadyError`. The rule **skips** that torrent rather than evaluating as false or true. A rule can never delete a torrent because trackie was down.
+- **Fails safe.** If trackie is unreachable, the tracker's data is older than `max_age`, or the torrent has no record, the lookup raises a `DataNotReadyError` and the rule is **skipped** for that torrent on that run. It doesn't evaluate as false, so a `none:` group can't match by accident either. A rule can never delete a torrent because trackie was down. Unreachable trackie is logged once per job, not once per torrent.
 
-Planned configuration in qbt-rules' `config.yml`:
+Configuration in qbt-rules' `config.yml`:
 
 ```yaml
 integrations:
-  tracker_companion:
-    url: http://trackie:8080
-    max_age: 3h        # older snapshots count as no data
+  trackie:
+    url: http://trackie:8080       # QBT_RULES_INTEGRATIONS_TRACKIE_URL
+    max_age: 3 hours               # older tracker data counts as none; seconds or a duration
+    timeout: 10                    # seconds for the /snapshot request
 ```
 
-### Planned Fields
+Using a `tracker.*` field without `url` set, or an unknown `tracker.*` field, is a `FieldError`, the same as a typo in any other field.
 
-**Per torrent** (from its record):
+### Torrent Fields
 
-| Field | From |
-|-------|------|
-| `tracker.status` | `status`: `required`, `satisfied` or `hnr` |
-| `tracker.remaining` | `remaining_s` |
-| `tracker.seed_time` | `seed_time_s` |
-| `tracker.uploaded`, `tracker.downloaded` | `uploaded_b`, `downloaded_b` |
-| `tracker.ratio` | `ratio` |
-| `tracker.gap` | `gap_b` |
-| `tracker.name`, `tracker.id` | `name`, `tracker_id` |
-| `tracker.match` | `match`: `exact` or `fuzzy` |
-| `tracker.age` | seconds since `seen_at` |
+From the torrent's own record. See [Snapshot Fields](Snapshot-Fields) for exact meanings.
 
-**Per account** (found from the torrent's tracker URL via `announce_hosts`, so it works even for unmatched torrents):
+| Field | From | Notes |
+|-------|------|-------|
+| `tracker.status` | `status` | `required`, `satisfied` or `hnr` |
+| `tracker.remaining` | `remaining_s` | Seconds still owed; `null` once met, so numeric comparisons don't match |
+| `tracker.seed_time` | `seed_time_s` | Seconds seeded, once the requirement is met |
+| `tracker.uploaded`, `tracker.downloaded` | `uploaded_b`, `downloaded_b` | Bytes, as the tracker counts them |
+| `tracker.ratio` | `ratio` | |
+| `tracker.gap` | `gap_b` | H&R only: bytes still needed for 1:1 |
+| `tracker.hnr_seed_time` | `hnr_seed_time_s` | H&R only: seconds toward the reset |
+| `tracker.on_peers`, `tracker.on_hnr` | `on_peers`, `on_hnr` | |
+| `tracker.name`, `tracker.id` | `name`, `tracker_id` | |
+| `tracker.tracker` | `tracker` | `ipt` or `td` |
+| `tracker.match`, `tracker.match_source` | `match`, `match_source` | `exact`/`fuzzy`; `sonarr`, `prowlarr`, `name+size`… |
+| `tracker.age` | computed | Seconds since the record's page was fetched |
+
+### Account Fields
+
+For whichever tracker the torrent is on. That's found from the torrent's record when it has one, otherwise from its tracker URLs against each account's `announce_hosts`, so account checks work even for torrents trackie hasn't matched, such as manual adds.
 
 | Field | From |
 |-------|------|
 | `tracker.account.ratio`, `.min_ratio` | `ratio`, `min_ratio` |
-| `tracker.account.ratio_ok` | `ratio >= min_ratio` |
-| `tracker.account.hnr_count`, `.hnr_limit` | `hnr_count`, `hnr_limit` |
+| `tracker.account.ratio_ok` | computed: `ratio >= min_ratio` |
+| `tracker.account.hnr_count`, `.hnr_limit`, `.hnr_grace` | `hnr_count`, `hnr_limit`, `hnr_grace_s` |
 | `tracker.account.uploaded`, `.downloaded`, `.bonus` | account totals |
-| `tracker.account.age` | seconds since the account was read |
+| `tracker.account.seeding`, `.leeching` | the site's active counts |
+| `tracker.account.age` | computed: seconds since the header was read |
+
+Fields also work in notify templates (`"${tracker.status} on ${tracker.tracker}"`); a missing value renders as empty rather than failing the message.
 
 ### Example Rules
 
@@ -110,6 +121,6 @@ Hold back deletes while an account is under the site minimum. Place it **before*
 
 Durations are seconds: compare them with numeric operators (`tracker.remaining <= 3600`). qbt-rules' `older_than`/`newer_than` operators take timestamps, not durations.
 
-### Until Then
+### Without qbt-rules
 
-You can already use trackie's data by hand or from a script. See [HTTP API Reference](HTTP-API-Reference#quick-checks) for ready-made `jq` queries.
+trackie's data is just as usable by hand or from a script. See [HTTP API Reference](HTTP-API-Reference#quick-checks) for ready-made `jq` queries.
