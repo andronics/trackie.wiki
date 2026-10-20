@@ -72,7 +72,7 @@ networks:
     external: true
 ```
 
-**Pulling fails with `denied`?** The image is published from a private repository, so run `docker login ghcr.io` first with a GitHub token that has `read:packages`.
+**Pulling fails with `denied`?** The image's visibility is set separately from the repository's. If it's private, run `docker login ghcr.io` first with a GitHub token that has `read:packages`.
 
 **Secret files unreadable?** The container runs as uid 1000. Compose mounts `file:` secrets with their host ownership and mode, so on a host where your user isn't uid 1000, `chown 1000` the secret files (or relax them to `0640` with a shared group).
 
