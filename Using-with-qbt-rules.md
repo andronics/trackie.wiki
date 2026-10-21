@@ -1,4 +1,4 @@
-> **Status: in development** on qbt-rules' [`dev/trackie-integration`](https://github.com/andronics/qbt-rules/tree/dev/trackie-integration) branch (image `ghcr.io/andronics/qbt-rules:dev-trackie-integration`), not yet in a release. Field names below are what that branch implements.
+> **Available in qbt-rules [v0.8.0](https://github.com/andronics/qbt-rules/releases/tag/v0.8.0) and later.** qbt-rules' own field reference is on its [Available Fields](https://github.com/andronics/qbt-rules/wiki/Available-Fields#tracker-seeding-stats-trackie) page.
 
 trackie exists so that [qbt-rules](https://github.com/andronics/qbt-rules) can make cleanup decisions on the tracker's numbers instead of qBittorrent's. Every tracker-specific detail stays in trackie: qbt-rules gains one generic field namespace, `tracker.*`, and knows nothing about either site.
 
