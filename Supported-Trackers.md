@@ -2,7 +2,7 @@ trackie currently supports **IPTorrents** (`ipt`) and **TorrentDay** (`td`). Bot
 
 ### Site Rules
 
-As stated on each site's Hit & Run page and rules (October 2026). These are only **defaults** in trackie: every value can be overridden in config if a site changes its rules. See [In-Depth Configuration](In-Depth-Configuration#tracker-settings).
+As stated on each site's Hit & Run page and rules (October 2026). These are only **defaults** in trackie: every value can be overridden in config if a site changes its rules. See [In-Depth Configuration](In-Depth-Configuration#trackers).
 
 | | IPTorrents | TorrentDay |
 |---|---|---|

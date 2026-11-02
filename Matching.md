@@ -22,7 +22,7 @@ Both history sources forget:
 - **\*arr history** is deleted along with a series or movie. Delete a show you've finished and every grab record for it goes too, while its torrents may still be seeding.
 - **Prowlarr** only keeps about four weeks.
 
-So trackie **saves every mapping the first time it finds it**, in `state/mappings.json`, and never re-derives it. It also saves Prowlarr's release titles, so step 2 still works for a torrent grabbed months ago. Keep the `/config` volume.
+So trackie **saves every mapping the first time it finds it**, in `mappings.json` in `state_dir`, and never re-derives it. It also saves Prowlarr's release titles, so step 2 still works for a torrent grabbed months ago. Keep `state_dir` on a volume.
 
 History is read **incrementally**: trackie remembers the newest grab date it has seen from each app and, on later passes, stops paging once it reaches it. The first pass reads everything (about 15 pages for a large Sonarr), later ones usually a single page.
 
@@ -48,4 +48,4 @@ After every tracker fetch, so new rows get hashes straight away. A failing sourc
 
 On a library grabbed mostly through Sonarr and Radarr, expect almost everything to match exactly at step 1. One real setup: 427 of 427 tracker torrents matched, 424 through *arr history and 3 through Prowlarr titles (episodes whose series had been deleted from Sonarr), none needing fuzzy matching.
 
-A lot of `unmatched` records usually means torrents added by hand, or by an app trackie isn't configured to read. See [Troubleshooting](Troubleshooting#issue-lots-of-unmatched-records).
+A lot of `unmatched` records usually means torrents added by hand, or by an app trackie isn't configured to read. See [Troubleshooting](Troubleshooting#lots-of-unmatched-records).

@@ -73,10 +73,10 @@ Add an entry to `SITES` in `sites.py`:
 
 The H&R page must contain a `/u/<id>` profile link for user ID discovery. If the site's profile URLs look different, `fetch.py`'s `_PROFILE_LINK` needs generalising.
 
-Config picks the site up automatically: `TRACKIE_XYZ_COOKIE_FILE`, `trackers.xyz.*` and so on.
+Config picks the site up automatically: `TRACKIE_XYZ_COOKIE_FILE`, `xyz.*` and so on (`config.py` builds each site's settings from `SITES`).
 
 ### 5. Test
 
-Mirror `tests/test_parsers.py`'s IPT and TD sections: exact row counts from your fixtures, a few rows' values checked against the page by eye, account stats, the empty-H&R case, and the failure cases (login page, missing table, missing column). See [Testing Guide](Testing-Guide).
+Mirror `tests/unit/test_parsers.py`'s IPT and TD sections: exact row counts from your fixtures, a few rows' values checked against the page by eye, account stats, the empty-H&R case, and the failure cases (login page, missing table, missing column). See [Testing Guide](Testing-Guide).
 
 Finally, run it once against the live site with a real cookie and compare `/snapshot` with the pages in your browser.

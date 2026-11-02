@@ -10,4 +10,6 @@
 
 Released into the public domain under the [Unlicense](License)
 
+<sub>This wiki is generated from [docs/wiki/](https://github.com/andronics/trackie/tree/main/docs/wiki) on every push to main: edits made here are overwritten. Change it with a pull request.</sub>
+
 </div>

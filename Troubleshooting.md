@@ -1,3 +1,12 @@
+# Troubleshooting
+
+## Diagnostics
+
+- **Effective configuration:** `docker exec trackie trackie config` prints every setting and where it came from (default, file, env var). Secrets are masked.
+- **More logging:** `TRACKIE_LOG_LEVEL=DEBUG` (see [Getting more detail](#getting-more-detail)).
+- **Ready?** `/readyz` answers 503 if the poller thread isn't running: check the logs, then restart.
+- **Container:** `docker logs trackie`, and `docker inspect --format '{{json .State.Health}}' trackie`.
+
 Start with `/health`. It names the tracker or source that's unhappy and why:
 
 ```bash
@@ -6,12 +15,13 @@ docker exec trackie python -c "import requests,json; print(json.dumps(requests.g
 
 Then find the `error_kind` or symptom below.
 
-### Common Issues
+## Common problems
 
-#### Issue: `cookie_ok: false` / `error_kind: auth`
+### `cookie_ok: false` / `error_kind: auth`
 
 **Symptoms:**
-```
+
+```text
 WARNING trackie.poller: td: auth failure (1 in a row): TorrentDay: got a login page for /seed_back.php; cookie rejected or expired
 ```
 
@@ -22,7 +32,7 @@ WARNING trackie.poller: td: auth failure (1 in a row): TorrentDay: got a login p
 3. **Don't log out** of the browser session afterwards; logging out usually kills the cookie you just copied.
 4. If it fails again straight away, check the cookie is the **whole** header (both `uid=` and `pass=` parts, or whatever the site uses), with no line break at the end.
 
-#### Issue: `error_kind: fetch`
+### `error_kind: fetch`
 
 **Symptoms:** `HTTP 503 for /peers?u=…`, `ConnectionError fetching …`, or `Cloudflare challenge on …`.
 
@@ -34,7 +44,7 @@ WARNING trackie.poller: td: auth failure (1 in a row): TorrentDay: got a login p
 
 Backoff means the next attempt can be up to 6 hours away; see `next_poll`. Restarting the container retries immediately.
 
-#### Issue: `error_kind: parse`
+### `error_kind: parse`
 
 **Symptoms:** `no Peers table found`, `table is missing columns ['seed time']; layout changed?`, `unrecognised duration unit: '4.9 fortnights to go'`.
 
@@ -47,15 +57,20 @@ Backoff means the next attempt can be up to 6 hours away; see `next_poll`. Resta
 
 Old data keeps being served in the meantime.
 
-#### Issue: `error_kind: suspect`
+### `error_kind: config`
+
+**What it means:** the tracker is enabled but no cookie was configured, so trackie never fetches it (`last_error` names the variable). Set `TRACKIE_<SITE>_COOKIE_FILE` and restart, or disable the tracker with `TRACKIE_<SITE>_ENABLED=false`.
+
+### `error_kind: suspect`
 
 **Symptoms:** `Peers page has no rows but the header says 150 seeding`, or `Peers rows dropped from 180 to 0`.
 
 **What it means:** trackie received a page that parsed but looks wrong, so it kept the previous data. Usually a transient site problem; it clears on the next good fetch. If it persists while your Peers page looks normal in a browser, treat it like a parse error above. See [Polling and Failures](Polling-and-Failures#the-zero-row-guard).
 
-#### Issue: Lots of unmatched records
+### Lots of unmatched records
 
 **Diagnose:**
+
 ```bash
 docker exec trackie python -c "
 import requests, collections
@@ -71,28 +86,33 @@ for r in s['unmatched'][:20]: print(r['tracker'], r['tracker_id'], r['status'], 
 3. **Torrents added by hand** or by an app trackie doesn't read: only name matching can help, and shortened Peers names need a unique prefix of 20+ characters and a matching size.
 4. **Announce hosts not learned** (`matching.hosts` empty): name matching only considers torrents on the right tracker. Set `announce_hosts` for each tracker if you have no *arr history to learn from.
 
-#### Issue: A torrent is missing
+### A torrent is missing
 
 1. **Not on the Peers page?** If the tracker doesn't see the torrent announcing, there's no record. Check the torrent's **Trackers** tab in qBittorrent for errors.
 2. **In `unmatched`?** Search for its name there (see above).
 3. **Just added?** It appears after the next fetch; see `next_poll`.
 
-#### Issue: `qbittorrent: login refused`
+### `qbittorrent: login refused`
 
 The username or password trackie sent was rejected. If qBittorrent doesn't require a login from trackie's network (check **Options → Web UI → Bypass authentication for clients in whitelisted IP subnets**), remove `TRACKIE_QBITTORRENT_USERNAME` and the password entirely. Otherwise fix the credentials.
 
-#### Issue: trackie won't start
+### trackie won't start
 
-Startup errors name the setting at fault:
+Startup errors name the setting at fault. A tracker with no cookie is not one of them: it shows as `error_kind: config` above.
 
 | Message | Fix |
 |---------|-----|
-| `IPTorrents is enabled but has no cookie` | Set `TRACKIE_IPT_COOKIE_FILE`, or `TRACKIE_IPT_ENABLED=false` |
 | `cannot read TRACKIE_TD_COOKIE_FILE (/run/secrets/td_cookie): Permission denied` | The container runs as uid 1000; make the secret file readable by it |
 | `sonarr has a URL but no API key` | Set `TRACKIE_SONARR_API_KEY_FILE` |
-| `poll.interval must be at least 600 seconds` | Raise it; 10 minutes is the floor |
+| `poll.interval: 599 is under 600 seconds; be kind to the trackers` | Raise it; 10 minutes is the floor |
+| `... trackers, sources ... the layout before trackie 0.2` | Move the keys: see [In-Depth Configuration](In-Depth-Configuration#changes-in-02) |
+| `/config/config.yml is no longer read` | Move it to `/etc/trackie/config.yaml` (or set `TRACKIE_CONFIG`) and update its keys |
+| `TRACKIE_MAX_BACKOFF is now TRACKIE_POLL_MAX_BACKOFF` | Rename the variable |
+| `ipt.min_ratio: expected a number` (or another setting) | Fix that value; the message names the setting and where it came from |
 
-### Getting More Detail
+The command exits with code 2 on a configuration error (see [CLI Reference](CLI-Reference#exit-codes)).
+
+### Getting more detail
 
 ```bash
 # Debug logging: every tracker page load, and where each setting came from (never its value)

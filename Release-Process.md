@@ -1,56 +1,52 @@
-This page covers how a change on `main` becomes a tagged release and a published Docker image. The process is the same as qbt-rules', with two fixes to its changelog step.
+# Release Process
 
-### Versioning Scheme
+<!-- Template-owned page: it changes in template-python and arrives with `copier update`.
+     AI assistants: AGENTS.md and .agents/stack.md already hold the rules you need (PR titles, never edit the version or
+     CHANGELOG). Read further only to explain releases to someone, or to change release configuration. -->
 
-The version lives in exactly two places, and they must always agree: `src/trackie/__version__.py` and `pyproject.toml`. CI's version check fails if they don't. Versions follow semantic versioning (`X.Y.Z`); release tags follow PEP 440 (`vX.Y.Z`, with optional `aN`/`bN`/`rcN` suffixes for pre-releases).
+Releases are automated by [release-please](https://github.com/googleapis/release-please). Nobody edits a version number or the changelog by hand, and nobody pushes tags.
 
-### Branches
+## Versioning
 
-- Feature work goes on `dev/<name>` branches. Each push runs CI and publishes `ghcr.io/andronics/trackie:dev-<name>` and `dev-<name>-<sha>`, so a change can be tried before it's merged. These images are deleted after 7 days.
-- `main` only receives merges. Each push to `main` publishes `edge`.
+- [Semantic Versioning](https://semver.org/), with tags `vX.Y.Z`. Before 1.0, a breaking change bumps the minor version and a feature bumps the patch.
+- The version is derived from Conventional Commit messages on `main`. PRs are squash-merged, so it's the **PR title** that counts:
 
-### Bumping the Version
+| PR title | Bump | CHANGELOG section |
+|---|---|---|
+| `feat: ...` | minor (patch before 1.0) | ✨ Features |
+| `fix: ...` | patch | 🐛 Bug Fixes |
+| `perf: ...` | patch | ⚡ Performance |
+| `feat!: ...`, or `BREAKING CHANGE:` in the body | major (minor before 1.0) | ⚠ Breaking changes |
+| `refactor:`, `docs:`, `revert:` | patch | their own sections |
+| `build:`, `ci:`, `test:`, `chore:` | none on their own | hidden |
 
-Use the script rather than editing files by hand:
+- The *PR title* check enforces the format. A wrong type means a wrong version, so reviewers check it.
+- The version lives in `pyproject.toml` and `.release-please-manifest.json`; `trackie.__version__` reads the installed metadata. CI fails if the two files disagree.
 
-```bash
-./scripts/bump-version.sh patch   # X.Y.Z -> X.Y.(Z+1)
-./scripts/bump-version.sh minor   # X.Y.Z -> X.(Y+1).0
-./scripts/bump-version.sh major   # X.Y.Z -> (X+1).0.0
-```
+## How a release happens
 
-It updates both version files, commits (`chore: Bump version to X.Y.Z`) and creates an annotated tag `vX.Y.Z`, but pushes nothing. Review, then push:
+1. Merge PRs to `main` as usual.
+2. On every push to `main`, release-please updates a single open **Release PR** (`chore: release X.Y.Z`). It bumps the version, writes the new `CHANGELOG.md` entry from the commit titles, and moves the image tag in `contrib/`. A follow-up job refreshes `uv.lock` on the same PR.
+3. Review the Release PR like any other: is the version right, and does the changelog read well? Fix a wording problem by editing the PR *description* under the version heading (release-please keeps that), or fix the original commit's PR title and rerun the *Release* workflow.
+4. The Release PR runs the wiki check in **strict** mode: any leftover `<!-- guidance -->` skeleton text in `docs/wiki/` blocks the release.
+5. Merge it. release-please tags `vX.Y.Z` and publishes the GitHub Release with the changelog entry, and the release image is built and pushed: `ghcr.io/andronics/trackie:X.Y.Z`, `:X.Y`, `:X` (from 1.0), and `:latest`.
 
-```bash
-git log -1
-git tag -n vX.Y.Z
-git push && git push --tags
-```
+Other images: `:edge` and `:main-<sha>` are built from every push to `main`, and `:<branch>` and `:<branch>-<sha>` from `dev/**` and `feat/**` branches. Branch images are deleted after 7 days.
 
-### What Happens on Tag Push
+## Pre-releases and hotfixes
 
-1. **`release.yml`** checks that both version files match the tag (so a hand-made tag without a bump fails here), smoke-tests the imports, groups the commits since the previous tag by Conventional Commit prefix (`feat`/`fix`/`refactor`/`chore`) into release notes, adds them to `CHANGELOG.md` on `main`, and publishes a GitHub Release. Tags containing `a`, `b` or `rc` are marked as pre-releases.
-2. **`docker-build.yml`** builds the image, starts it and checks that `/health` and `/snapshot` answer, then pushes it with the tags below.
+- **Pre-release:** run the *Release* workflow after adding `"prerelease": true` and `"prerelease-type": "rc"` for the package in `release-please-config.json`, in a PR. Remove them again for the final release.
+- **First release** is `0.1.0`, and `feat:` stays a patch bump until 1.0. Leave 0.x with the force below.
+- **Force a version:** a commit with `Release-As: 1.0.0` in its body (an empty `chore:` commit is fine) makes the next Release PR use that version.
+- **Hotfix:** a `fix:` PR to `main` and a release as usual. There are no long-lived release branches.
+- **Rebuild an old image:** run the *Docker image* workflow manually with `tag: vX.Y.Z`. It builds that tag with today's Docker files and never moves `:latest`, unless you tick it.
 
-**`CHANGELOG.md` is written by CI.** Never add a version entry by hand. The release step skips a version that already has an entry (rather than duplicating it, as qbt-rules once did) and handles the very first release, when the file has no entries yet.
+## Dependencies pinned to a git tag
 
-### Docker Tag Reference
+Dependabot can't update a dependency pinned to a GitHub tag, such as `"NAME @ git+https://github.com/OWNER/REPO@v1.2.3"`: it looks the bare name up on PyPI instead. The weekly *Tag check* workflow (`python-tag-check.yml`, Monday 05:00 UTC) does it: for each such pin, in `[project]` dependencies, optional dependencies, dependency groups or a `[tool.uv.sources]` `tag =`, it finds the repository's highest `vX.Y.Z` tag and opens one PR, `chore(deps): bump NAME from vOLD to vNEW` on `tag-check/NAME`, with the pin's line rewritten and `uv lock --upgrade-package NAME`. A major bump, or a minor one below 1.0, adds "(breaking)" to the title. Branch, commit and pre-release pins are listed in the job summary and never bumped. `scripts/tag-check.py --dry-run` shows what it would do.
 
-| Tag | Meaning | Stability |
-|-----|---------|-----------|
-| `1.2.3` | Exact version | Immutable: pin long-running deployments to this |
-| `1.2` | Latest patch within this minor version | Moves on every `1.2.x` release |
-| `1` | Latest within this major version | Moves on every `1.x.x` release |
-| `latest` | Most recent tagged release | Moves on every release |
-| `edge` | Most recent build of `main` | Moves on every merge; may be ahead of any release |
-| `dev-<branch>` | Most recent build of a `dev/<branch>` branch | For testing only; deleted after 7 days |
+- **Treat a Dependabot PR for such a name as suspect:** it proposes whatever PyPI has under that name, which may be someone else's package. Close it.
+- **interpose** (the settings engine `config.py` uses) is one: its bumps come from the tag check, and `dependabot.yml` ignores the name.
+- Without the release App, CI doesn't run on these PRs: close and reopen one to run it. A private dependency needs the App, installed on that repository.
 
-Images are built for `linux/amd64` only.
-
-### Other Workflows
-
-| Workflow | Runs | Does |
-|----------|------|------|
-| `ci.yml` | Pushes to `main` and `dev/**`, PRs, manually | Personal-data check, then ruff, black, mypy and pytest on 3.11-3.13, and version consistency |
-| `docker-cleanup.yml` | Daily | Deletes `dev-*` image tags older than 7 days |
-| Dependabot | Weekly | Updates for GitHub Actions, pip packages and the base image (patch versions only for Python, so the image stays within the CI test matrix) |
+Setup note for maintainers: Release PRs opened with the default `GITHUB_TOKEN` don't trigger CI. The organisation's release GitHub App (`RELEASE_APP_CLIENT_ID` variable, `RELEASE_APP_PRIVATE_KEY` secret) fixes that; see template-python's README.

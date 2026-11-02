@@ -1,12 +1,32 @@
-trackie serves two read-only JSON endpoints. There's no authentication and nothing to write, so keep it on an internal network. See [Security](Security#network-exposure).
+# HTTP API Reference
 
-**Base URL:** `http://trackie:8080` from another container on the same Docker network. The port is fixed at `8080` inside the container.
+trackie serves read-only JSON endpoints. There's no authentication and nothing to write, so keep it on an internal network. See [Security](Security#network-exposure).
+
+**Base URL:** `http://trackie:8080` from another container on the same Docker network or Kubernetes namespace (`listen.port`, default `8080`). The live OpenAPI schema is served at `/openapi.json`, and interactive docs at `/docs`.
+
+## Endpoints
+
+Generated from the code: don't edit the table, run `uv run scripts/gen-wiki.py`.
+
+<!-- generated:start http-api -->
+| Method | Path | Summary |
+|---|---|---|
+| `GET` | `/health` | Liveness, with each tracker's fetch status |
+| `GET` | `/readyz` | Readiness: 503 unless the poller is running |
+| `GET` | `/snapshot` | Every tracker's last good data, keyed by qBittorrent hash |
+| `GET` | `/version` | The running version |
+<!-- generated:end http-api -->
+
+`/health` (liveness) answers 200 as long as the process runs: the problems are in its body. `/readyz` (readiness) answers 503 while the poller isn't running. Orchestrators should restart on the first and route traffic on the second.
+
+`/snapshot` and `/health` are written exactly as trackie 0.1 wrote them, byte for byte: sorted keys, no spaces, non-ASCII characters escaped as `\uXXXX`, and a trailing newline. The examples below are pretty-printed for reading. Their shapes are pinned by Pydantic models (`src/trackie/schemas.py`) and a contract test with the fields [qbt-rules](Using-with-qbt-rules) reads.
 
 ### GET /snapshot
 
 Everything trackie knows, in one call. Designed to be fetched **once per run** by whatever consumes it, not once per torrent.
 
 **Response — `200 OK`:**
+
 ```json
 {
   "generated_at": "2026-10-20T17:47:02.118Z",
@@ -67,9 +87,10 @@ Every field is described in [Snapshot Fields](Snapshot-Fields).
 How each tracker and the matching sources are doing. Always returns `200` while the server is up (so it works as a Docker healthcheck); the problems are in the body.
 
 **Response — `200 OK`:**
+
 ```json
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "status": "ok",
   "trackers": {
     "ipt": {
@@ -100,7 +121,7 @@ How each tracker and the matching sources are doing. Always returns `200` while 
 | `status` | `ok` when every enabled tracker's last fetch worked and matching had no errors; otherwise `degraded` |
 | `trackers.<t>.ok` | Last fetch worked and there is data |
 | `trackers.<t>.has_data` | There is *some* data to serve, possibly old |
-| `trackers.<t>.error_kind` | `auth` (login page: cookie expired), `fetch` (network, HTTP error, Cloudflare), `parse` (page not as expected), `suspect` (parsed, but implausible), `error` (a bug; see the logs) |
+| `trackers.<t>.error_kind` | `auth` (login page: cookie expired), `fetch` (network, HTTP error, Cloudflare), `parse` (page not as expected), `suspect` (parsed, but implausible), `error` (a bug; see the logs), `config` (enabled, but no cookie configured: never fetched) |
 | `trackers.<t>.cookie_ok` | `false` only when the site served a login page. `null` before the first attempt |
 | `trackers.<t>.failures` | Failures in a row; drives the backoff |
 | `trackers.<t>.next_poll` | When the next fetch is due |
@@ -108,7 +129,15 @@ How each tracker and the matching sources are doing. Always returns `200` while 
 
 What each `error_kind` means and what to do about it: [Polling and Failures](Polling-and-Failures) and [Troubleshooting](Troubleshooting).
 
-### Quick Checks
+### GET /readyz
+
+`200 {"status": "ready"}` while the poller thread is running; `503 {"detail": "the poller is not running"}` otherwise (it stopped, or the app is still starting). It doesn't depend on the trackers: a site being down is in `/health`, and `/snapshot` keeps serving the last good data.
+
+### GET /version
+
+`{"version": "0.2.0"}`: the running version.
+
+### Quick checks
 
 ```bash
 # Everything at a glance
@@ -123,6 +152,18 @@ curl -s http://trackie:8080/snapshot | jq '[.torrents[] | select(.remaining_s !=
 
 No `curl` on the host network? Run the check from inside the container: `docker exec trackie python -c "import requests; print(requests.get('http://localhost:8080/health').text)"`.
 
-### Errors
+## Authentication
 
-There are no error responses to speak of: both endpoints are read-only and parameterless. An unknown path returns Flask's standard `404`.
+None. Every endpoint is read-only and unauthenticated: trackie is meant for an internal network next to its consumers (a Docker network, a Kubernetes namespace), never a published port. If it must be reachable from elsewhere, put forward-auth at the reverse proxy in front of it.
+
+## Errors
+
+Errors are JSON: `{"detail": "<message>"}`. The endpoints take no parameters, so there are few:
+
+| Status | When | What to do |
+|---|---|---|
+| `404` | An unknown path | Check the URL |
+| `405` | A method other than `GET` | Use `GET` |
+| `503` | `/readyz` while the poller isn't running; any endpoint in the moment before the app has started | Wait and retry; if `/readyz` stays 503, check the logs and restart |
+
+A tracker failing is never an HTTP error: it's in `/health`, and `/snapshot` keeps the last good data with its `fetched_at`.

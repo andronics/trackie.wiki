@@ -2,7 +2,7 @@ This page follows one polling cycle from "time to fetch" to the JSON you get fro
 
 ### The Big Picture
 
-```
+```text
  IPTorrents ──┐                        ┌── Sonarr / Radarr / Readarr / Lidarr (grab history)
               │  Peers + Hit & Run     │── Prowlarr (grab history)
  TorrentDay ──┤  pages, every ~45 min  │── qBittorrent (torrent list)

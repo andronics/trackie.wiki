@@ -48,7 +48,7 @@ One per tracker, under `accounts.<tracker>`.
 | `bonus` | float \| null | Bonus points | Page header |
 | `seeding`, `leeching` | int | Active torrents as the site counts them | Page header (cached; can lag the rows) |
 | `hnr_count` | int | Torrents on the Hit & Run list right now | Counted from the live rows, **not** the banner |
-| `hnr_limit` | int | H&Rs allowed before a warning (default 40) | [Config](In-Depth-Configuration#tracker-settings) |
+| `hnr_limit` | int | H&Rs allowed before a warning (default 40) | [Config](In-Depth-Configuration#trackers) |
 | `hnr_grace_s` | int | How long a torrent can be unseeded before it counts (default 432000 IPT, 259200 TD) | Config |
 | `min_ratio` | float | The site's minimum account ratio (default 1.0 IPT, 0.3 TD) | Config |
 | `announce_hosts` | list | Hostnames that identify this tracker in qBittorrent's tracker URLs | Learned from matches + config |
